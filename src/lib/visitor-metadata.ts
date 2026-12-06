@@ -17,10 +17,22 @@ export function visitorMetadata(request: Request): { ip: string; country: string
   try {
     const context = getContext();
     const ip = typeof context.ip === "string" && isIP(context.ip) ? context.ip : "unknown";
-    const code = context.geo?.country?.code;
-    const country = typeof code === "string" && /^[A-Z]{2}$/.test(code) ? code : "Unknown";
-    return { ip, country };
+    return { ip, country: countryCode(context.geo?.country?.code) ?? edgeCountry(request) };
   } catch {
-    return { ip: "unknown", country: "Unknown" };
+    return { ip: "unknown", country: edgeCountry(request) };
+  }
+}
+
+const countryCode = (code: unknown) => (typeof code === "string" && /^[A-Z]{2}$/.test(code) ? code : null);
+
+// Netlify's edge sets x-nf-geo on every request and overwrites any value the visitor sends
+// (checked on a draft deploy, 2026-12-06). A build that loses the function context still reports countries.
+function edgeCountry(request: Request): string {
+  const raw = request.headers.get("x-nf-geo");
+  if (!raw) return "Unknown";
+  try {
+    return countryCode(JSON.parse(Buffer.from(raw, "base64").toString("utf8"))?.country?.code) ?? "Unknown";
+  } catch {
+    return "Unknown";
   }
 }
